@@ -17,9 +17,8 @@ import logging
 load_dotenv()
 
 # 從環境變數中讀取 LINE 的 Channel Access Token 和 Channel Secret
-line_token = os.getenv('LINE_TOKEN')
-line_secret = os.getenv('LINE_SECRET')
-
+line_token = "貼上你的_Channel_access_token"
+line_secret = "70047363a306b2126c7e8427bcc94248"
 # 檢查是否設置了環境變數
 if not line_token or not line_secret:
     print(f"LINE_TOKEN: {line_token}")  # 調試輸出
