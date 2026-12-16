@@ -1,4 +1,7 @@
 import os
+import json
+from firebase_admin import credentials, firestore, initialize_app
+import google.generativeai as genai
 from dotenv import load_dotenv
 from flask import Flask, request, abort
 from linebot.v3.webhook import WebhookHandler, Event
@@ -16,9 +19,25 @@ import logging
 # 加載 .env 文件中的變數
 load_dotenv()
 
+firebase_cred_str = os.getenv("FIREBASE_KEY")
+firebase_initialized = False
+
+if firebase_cred_str:
+    cred_dict = json.loads(firebase_cred_str)
+    cred = credentials.Certificate(cred_dict)
+    initialize_app(cred)
+    db = firestore.client()
+    firebase_initialized = True
+else:
+    raise ValueError("未設定 FIREBASE_KEY")
+
+genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+model = genai.GenerativeModel("gemini-3.1-flash-lite")
+
 # 從環境變數中讀取 LINE 的 Channel Access Token 和 Channel Secret
-line_token = "6kEmMppy74DJ2KCZLfsKDLEiZHQpkPBDvWkyNj82OGAp7SqkbRxJeh2ToXAOHR7vsmdB//blVECAGAe78by9vp4E1fotSWwvus97IMlifmK4qqjggXVRvhMog9TUQE0TAKRXRYTB7J/VobN15RczQAdB04t89/1O/w1cDnyilFU="
-line_secret = "70047363a306b2126c7e8427bcc94248"
+line_token = os.getenv('LINE_TOKEN')
+line_secret = os.getenv('LINE_SECRET')
+
 # 檢查是否設置了環境變數
 if not line_token or not line_secret:
     print(f"LINE_TOKEN: {line_token}")  # 調試輸出
@@ -56,16 +75,26 @@ def callback():
 @handler.add(MessageEvent, message=TextMessage)
 def handle_message(event: Event):
     if event.message.type == "text":
-        user_message = event.message.text  # 使用者的訊息
-        app.logger.info(f"收到的訊息: {user_message}")
+        user_message = event.message.text
 
-        # 使用 GPT 生成回應
-        reply_text = ("你說了：" + user_message)
+        doc_address = db.collection("GDG").document("W3_memory")
+        doc = doc_address.get()
+        if doc.exists:
+            history = doc.to_dict().get("record", [])
+        else:
+            history = []
+
+        response = model.generate_content(
+            f"請一律使用臺灣繁體中文回答。\n\n"
+            f"之前的對話：{history}\n"
+            f"使用者這次的訊息：{user_message}"
+        )
+        reply_text = response.text if response else "抱歉，我無法回答這個問題。"
 
         line_bot_api.reply_message(
             event.reply_token,
             TextSendMessage(text=reply_text)
         )
-# 應用程序入口點
-if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=5000)
+
+        history.append({"user": user_message, "gemini_reply": reply_text})
+        doc_address.set({"record": history})
